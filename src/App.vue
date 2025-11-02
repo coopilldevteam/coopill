@@ -120,8 +120,6 @@ function saveUsername() {
 }
 
 function updateScore(score) {
-  // Force reactivity update multiple times to ensure it works
-  currentScore.value = score
   currentScore.value = score
   if (score > highScore.value) {
     highScore.value = score
@@ -145,11 +143,12 @@ function handleSpaceInWelcome() {
 }
 
 function handleGlobalKeydown(event) {
-  // Prevent space key from triggering game actions when welcome is open
+  // Only handle space when welcome is shown
   if (showWelcome.value && event.code === 'Space') {
     event.preventDefault()
     startGame()
   }
+  // During gameplay, let Phaser handle all keyboard events
 }
 
 window.startPhaserGame = function() {

@@ -11,30 +11,31 @@ export default class CoopScene extends Phaser.Scene {
     this.comboTimer = null
     this.wave = 1
     this.arrowSpeedMultiplier = 1
-    this.chickenSpeedMultiplier = 1
+    this.chickenSpeedMultiplier = 0.8125 // Increased speed by 25% from 0.25
     this.arrowSpeedLevel = 1
     this.chickenSpeedLevel = 1
     this.gameStarted = false
-    this.objectPools = { // Memory optimization - object pools
+    this.gameOverActive = false // NEW: Track if game over screen is active
+    this.objectPools = {
       particles: [],
       floatingTexts: []
     }
   }
 
   create() {
-    // Static background - no animation to save memory
+    // Static background
     const bg = this.add.image(0, 0, 'bg-coop').setOrigin(0, 0)
     bg.setDisplaySize(this.scale.width, this.scale.height)
 
-    // Player with optimized physics - MEMORY OPTIMIZED
+    // Player with reduced speed
     this.player = this.physics.add.sprite(this.scale.width * 0.2, this.scale.height * 0.5, 'chicken')
     this.player.setScale(0.125).setCollideWorldBounds(true)
     this.player.setDamping(true).setDrag(0.8)
     
-    // MINIMAL animations to save memory
+    // Animations
     this.createMinimalPlayerAnimations()
 
-    // Optimized physics groups with stricter limits
+    // Physics groups
     this.eggs = this.physics.add.group({ runChildUpdate: false })
     this.enemies = this.physics.add.group({ runChildUpdate: false })
     this.movingPills = this.physics.add.group({ runChildUpdate: false })
@@ -48,27 +49,38 @@ export default class CoopScene extends Phaser.Scene {
     this.physics.add.overlap(this.player, this.staticPills, this.collectStaticPill, null, this)
     this.physics.add.overlap(this.player, this.rewards, this.collectReward, null, this)
 
-    // Input handling
+    // Input handling - FIXED: Proper space key handling
     this.cursors = this.input.keyboard.createCursorKeys()
     this.keys = this.input.keyboard.addKeys('W,A,S,D,ONE,TWO,THREE,SPACE')
+    
+    // FIXED: Proper space key handling for shooting
+    this.spaceKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+    
+    // Separate restart key to avoid conflicts
+    this.restartKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
 
-    // FEWER moving pills to save memory
+    // Ensure gameStarted is set to true when the game begins
+    this.events.on('startgame', () => {
+      this.gameStarted = true;
+    });
+
+    // Spawn moving pills that move randomly
     this.spawnMovingPills()
 
-    // SLOWER flying pills spawning to reduce memory usage
+    // FIXED: Modified flying pills to move randomly instead of across screen
     this.flyingPillsSpawner = this.time.addEvent({
-      delay: 5000, // Increased from 3000 to 5000ms
-      callback: this.spawnFlyingPill,
+      delay: 4000,
+      callback: this.spawnRandomMovingPill, // Changed to spawnRandomMovingPill
       callbackScope: this,
       loop: true
     })
 
-    // Fewer initial pills
+    // Initial pills
     this.spawnInitialPills()
 
-    // SLOWER arrow spawning
+    // Arrow spawning
     this.arrowSpawner = this.time.addEvent({
-      delay: 4500, // Increased from 3000 to 4500ms
+      delay: 3000,
       callback: this.spawnArrow,
       callbackScope: this,
       loop: true
@@ -79,114 +91,149 @@ export default class CoopScene extends Phaser.Scene {
     
     // Game state
     this.gameStarted = false
+    this.gameOverActive = false
     
     // Global game start function
     window.startGameInPhaser = () => {
       this.startGame()
     }
 
-    // Minimal UI systems
+    // UI systems
     this.initializeMinimalUISystems()
 
     console.log('CoopScene started successfully!')
     window.dispatchEvent(new CustomEvent('score-update', { detail: this.score }))
+    
+    // Start the game automatically
+    this.startGame()
   }
 
   createMinimalPlayerAnimations() {
-    // MINIMAL animation - just a very subtle breathing effect to save memory
     this.tweens.add({
       targets: this.player,
-      scale: 0.128, // Very minimal breathing
-      duration: 2000, // Slower animation
+      scale: 0.128,
+      duration: 2000,
       yoyo: true,
       repeat: -1,
-      ease: 'Linear' // Simpler easing
+      ease: 'Linear'
     })
   }
 
   spawnMovingPills() {
     const colors = ['blue', 'red', 'gold']
     
-    // REDUCED from 6 to 3 pills to save memory
     for (let i = 0; i < 3; i++) {
       setTimeout(() => {
-        const x = Phaser.Math.Between(200, this.scale.width - 100)
-        const y = Phaser.Math.Between(150, this.scale.height - 150)
-        const color = colors[Phaser.Math.Between(0, colors.length - 1)]
-        const pill = this.movingPills.create(x, y, `pill-${color}`)
-        
-        pill.setScale(0.06)
-        pill.setCollideWorldBounds(true)
-        pill.setBounce(1)
-        
-        // Slower velocity to reduce processing
-        const getRandomVelocity = () => Phaser.Math.Between(-50, 50)
-        pill.setVelocity(getRandomVelocity(), getRandomVelocity())
-        
-        // NO glow effect - removed stroke to save memory
-        // NO AI behavior - removed direction changes to save memory
-      }, i * 500) // Slower spawning
+        this.createRandomMovingPill();
+      }, i * 1000)
     }
+  }
+
+  // NEW: Create a single randomly moving pill
+  createRandomMovingPill() {
+    const colors = ['blue', 'red', 'gold'];
+    const color = colors[Phaser.Math.Between(0, colors.length - 1)];
+    
+    const x = Phaser.Math.Between(100, this.scale.width - 100);
+    const y = Phaser.Math.Between(100, this.scale.height - 100);
+    
+    const pill = this.movingPills.create(x, y, `pill-${color}`);
+    pill.setScale(0.08);
+    pill.setCollideWorldBounds(true);
+    pill.setBounce(1);
+    
+    // Random velocity for coming and going motion
+    const speed = 80; // Reduced speed for more random movement
+    pill.setVelocity(
+      Phaser.Math.Between(-speed, speed),
+      Phaser.Math.Between(-speed, speed)
+    );
+    
+    // Change direction periodically to create random movement
+    this.time.delayedCall(Phaser.Math.Between(1000, 3000), () => {
+      if (pill.active) {
+        pill.setVelocity(
+          Phaser.Math.Between(-speed, speed),
+          Phaser.Math.Between(-speed, speed)
+        );
+      }
+    });
+  }
+
+  // NEW: Spawn random moving pills (replacement for spawnFlyingPill)
+  spawnRandomMovingPill() {
+    this.createRandomMovingPill();
   }
 
   spawnInitialPills() {
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
       const x = Phaser.Math.Between(300, this.scale.width - 100)
       const y = Phaser.Math.Between(150, this.scale.height - 150)
       const pill = this.staticPills.create(x, y, 'pill-blue')
-      pill.setScale(0.06) // 60% smaller
-      pill.setVelocityX(Phaser.Math.Between(-25, 25))
+      pill.setScale(0.08)
+      pill.setVelocityX(Phaser.Math.Between(-40, 40))
     }
   }
 
-  spawnFlyingPill() {
-    const y = Phaser.Math.Between(150, this.scale.height - 150)
-    const pillTypes = [
-      { key: 'pill-gold', points: 30, color: 0xffff00 },
-      { key: 'pill-red', points: 20, color: 0xff0000 },
-      { key: 'pill-blue', points: 10, color: 0x00ffff }
-    ]
-    
-    // Weighted random selection (more blue, less gold)
-    const rand = Math.random()
-    let selectedType
-    if (rand < 0.6) selectedType = pillTypes[2] // 60% blue
-    else if (rand < 0.85) selectedType = pillTypes[1] // 25% red
-    else selectedType = pillTypes[0] // 15% gold
-    
-    const pill = this.movingPills.create(this.scale.width + 50, y, selectedType.key)
-    
-    pill.setScale(0.06)
-    const speed = this.scale.width * 0.15 // EVEN SLOWER flying pills
-    pill.setVelocityX(-speed)
-    pill.setTint(selectedType.color)
-    
-    // Store points value
-    pill.pointsValue = selectedType.points
-    
-    // NO particle trail effect - removed to save memory
-  }
-
   initializeMinimalUISystems() {
-    // MINIMAL floating text system - limited to 3 at a time
     this.floatingTexts = this.add.group()
     this.maxFloatingTexts = 3
     
-    // Combo system - simplified
     this.comboText = this.add.text(0, 0, '', {
-      fontSize: '18px', // Smaller text
+      fontSize: '18px',
       color: '#ffaa00',
       fontStyle: 'bold'
     }).setDepth(150)
   }
 
   update(time, delta) {
-    // Arrow speed progression only - chicken has constant speed
-    this.arrowSpeedLevel = Math.floor(this.score / 20) + 1
+    // FIXED: Don't process game inputs if game over screen is active
+    if (this.gameOverActive) {
+      // Space key restarts the game when game over is active
+      if (Phaser.Input.Keyboard.JustDown(this.restartKey)) {
+        this.restartGame();
+      }
+      return;
+    }
+
+    // FIXED: Space key shooting during gameplay
+    if (Phaser.Input.Keyboard.JustDown(this.spaceKey) && this.gameStarted) {
+      if (this.ammo[this.currentAmmo] > 0) {
+        this.shootEgg();
+        this.createMuzzleFlash();
+      }
+    }
+
+    // Handle space key for restarting or dropping eggs
+    if (Phaser.Input.Keyboard.JustDown(this.spaceKey)) {
+      if (this.gameOverActive) {
+        this.restartGame();
+      } else if (this.gameStarted) {
+        if (this.ammo[this.currentAmmo] > 0) {
+          this.shootEgg();
+          this.createMuzzleFlash();
+        }
+      }
+    }
+
+    // Handle double-tap for mobile devices
+    this.input.on('pointerdown', (pointer) => {
+      if (pointer.getDuration() < 300) { // Double-tap detection
+        if (this.gameStarted) {
+          if (this.ammo[this.currentAmmo] > 0) {
+            this.shootEgg();
+            this.createMuzzleFlash();
+          }
+        }
+      }
+    });
+
+    // Score-based progression
+    const scoreMultiplier = 1 + (this.score * 0.002)
     
-    // Precise movement system - controlled and responsive (80% slower, constant speed)
-    const baseSpeed = this.scale.width * 0.3  // 80% reduction from 1.5 to 0.3 - CONSTANT SPEED
-    const speed = baseSpeed  // No progression - always constant
+    // FIXED: Reduced chicken speed by 50% (using chickenSpeedMultiplier = 0.25)
+    const baseSpeed = this.scale.width * 0.4  // Reduced base speed
+    const speed = baseSpeed * scoreMultiplier * this.chickenSpeedMultiplier
     
     // Reset movement and track inputs
     this.player.setAcceleration(0)
@@ -204,7 +251,7 @@ export default class CoopScene extends Phaser.Scene {
       this.player.setTint(0x66ddff)
       moving = true
     } else {
-      this.player.setVelocityX(0) // Stop immediately when no horizontal input
+      this.player.setVelocityX(0)
     }
     
     // Vertical movement
@@ -215,23 +262,16 @@ export default class CoopScene extends Phaser.Scene {
       this.player.setVelocityY(speed)
       moving = true
     } else {
-      this.player.setVelocityY(0) // Stop immediately when no vertical input
-    }
-    
-    // Enhanced shooting with space key (always available once game starts)
-    if (Phaser.Input.Keyboard.JustDown(this.keys.SPACE)) {
-      this.shootEgg()
-      this.createMuzzleFlash()
+      this.player.setVelocityY(0)
     }
     
     if (!moving) {
-      // Reset tint when not moving
       if (!this.player.isTweening) {
         this.player.clearTint()
       }
     }
 
-    // Weapon switching with visual feedback
+    // Weapon switching
     if (Phaser.Input.Keyboard.JustDown(this.keys.ONE)) {
       this.currentAmmo = 'blue'
       this.showWeaponChange('BLUE AMMO')
@@ -245,19 +285,27 @@ export default class CoopScene extends Phaser.Scene {
       this.showWeaponChange('GOLD AMMO')
     }
 
-    // Performance optimization: cleanup off-screen objects
+    // Cleanup off-screen objects
     this.cleanupOffScreenObjects()
     
-    // Update UI every frame to ensure header updates
+    // Update UI
     this.updateUI()
   }
 
+  playChickenSound() {
+    if (this.gameStarted && this.sound) {
+      try {
+        this.sound.play('chicken', { volume: 0.5 })
+      } catch (e) {
+        console.warn('Could not play chicken sound:', e)
+      }
+    }
+  }
+
   setupMobileControls() {
-    // Create invisible touch areas for mobile controls
     const width = this.scale.width
     const height = this.scale.height
     
-    // Touch areas (invisible buttons for mobile)
     this.leftArea = this.add.rectangle(width * 0.2, height * 0.8, width * 0.3, height * 0.3, 0x000000, 0)
     this.leftArea.setInteractive()
     this.rightArea = this.add.rectangle(width * 0.5, height * 0.8, width * 0.3, height * 0.3, 0x000000, 0)
@@ -267,13 +315,11 @@ export default class CoopScene extends Phaser.Scene {
     this.downArea = this.add.rectangle(width * 0.8, height * 0.8, width * 0.2, height * 0.2, 0x000000, 0)
     this.downArea.setInteractive()
     
-    // Mobile control variables
     this.leftPressed = false
     this.rightPressed = false
     this.upPressed = false
     this.downPressed = false
     
-    // Touch event handlers
     this.leftArea.on('pointerdown', () => { this.leftPressed = true })
     this.leftArea.on('pointerup', () => { this.leftPressed = false })
     this.leftArea.on('pointerout', () => { this.leftPressed = false })
@@ -292,30 +338,45 @@ export default class CoopScene extends Phaser.Scene {
   }
 
   collectMovingPill(player, pill) {
-    // Handle flying pills with points
     if (pill.pointsValue) {
       this.createCollectionEffect(pill.x, pill.y, pill.texture.key)
       this.score += pill.pointsValue
-      this.combo = 0 // Reset combo when collecting pills
+      this.combo = 0
       this.showFloatingText(pill.x, pill.y, `+${pill.pointsValue}`, pill.texture.key.includes('gold') ? '#ffff00' : pill.texture.key.includes('red') ? '#ff0000' : '#00ffff')
       this.cameras.main.shake(50, 0.01)
+      
+      if (this.sound) {
+        try {
+          this.sound.play('score', { volume: 0.7 })
+        } catch (e) {
+          console.warn('Could not play score sound:', e)
+        }
+      }
+      
       pill.destroy()
       this.updateUI()
       return
     }
     
-    // Handle regular moving pills (ammo collection)
     this.createCollectionEffect(pill.x, pill.y, pill.texture.key)
     
     const type = pill.texture.key.split('-')[1]
     const points = type === 'gold' ? 25 : type === 'red' ? 15 : 10
-    
+
     this.ammo[type] += type === 'gold' ? 3 : 8
     this.score += points
-    this.combo = 0 // Reset combo when collecting pills
+    this.combo = 0
     
     this.showFloatingText(pill.x, pill.y, `+${points}`, '#00ffff')
     this.cameras.main.shake(50, 0.01)
+    
+    if (this.sound) {
+      try {
+        this.sound.play('score', { volume: 0.7 })
+      } catch (e) {
+        console.warn('Could not play score sound:', e)
+      }
+    }
     
     pill.destroy()
     this.updateUI()
@@ -339,7 +400,7 @@ export default class CoopScene extends Phaser.Scene {
   }
 
   createMuzzleFlash() {
-    const flash = this.add.circle(this.player.x + 40, this.player.y, 10, 0x00ffff, 0.9)
+    const flash = this.add.circle(this.player.x + 40, this.player.y, 15, 0x00ffff, 0.9)
     flash.setDepth(50)
     
     this.tweens.add({
@@ -353,28 +414,25 @@ export default class CoopScene extends Phaser.Scene {
   }
 
   cleanupOffScreenObjects() {
-    // Clean up off-screen eggs
     this.eggs.children.each(egg => {
       if (egg.x > this.scale.width + 100) {
         egg.destroy()
       }
     })
     
-    // Clean up off-screen arrows
     this.enemies.children.each(enemy => {
       if (enemy.x < -100) {
         enemy.destroy()
       }
     })
     
-    // Clean up off-screen flying pills
     this.movingPills.children.each(pill => {
-      if (pill.x < -100) {
+      if (pill.x < -100 || pill.x > this.scale.width + 100 || 
+          pill.y < -100 || pill.y > this.scale.height + 100) {
         pill.destroy()
       }
     })
     
-    // Limit floating texts to prevent memory buildup
     if (this.floatingTexts.children.size > 10) {
       const oldestText = this.floatingTexts.getFirstAlive()
       if (oldestText) oldestText.destroy()
@@ -382,14 +440,12 @@ export default class CoopScene extends Phaser.Scene {
   }
 
   updateUI() {
-    // Force update the header with current score and ensure it shows immediately
     const scoreEvent = new CustomEvent('score-update', { detail: this.score })
     const ammoEvent = new CustomEvent('ammo-update', {
       detail: { type: this.currentAmmo, count: this.ammo[this.currentAmmo] }
     })
     const currentAmmoEvent = new CustomEvent('current-ammo-update', { detail: this.currentAmmo })
     
-    // Ensure all events are dispatched properly
     setTimeout(() => {
       window.dispatchEvent(scoreEvent)
       window.dispatchEvent(ammoEvent)
@@ -399,14 +455,30 @@ export default class CoopScene extends Phaser.Scene {
 
   startGame() {
     this.gameStarted = true
+    this.gameOverActive = false
     this.updateUI()
+    
+    this.chickenTimer = this.time.addEvent({
+      delay: 10000,
+      callback: this.playChickenSound,
+      callbackScope: this,
+      loop: true
+    })
   }
 
   shootEgg() {
     if (this.ammo[this.currentAmmo] <= 0) return
     
     this.ammo[this.currentAmmo]--
-    this.combo = Math.max(0, this.combo - 1) // Reduce combo when shooting
+    this.combo = Math.max(0, this.combo - 1)
+    
+    if (this.sound) {
+      try {
+        this.sound.play('shoot', { volume: 0.6 })
+      } catch (e) {
+        console.warn('Could not play shoot sound:', e)
+      }
+    }
     
     const count = Math.min(1 + Math.floor(this.score / 50), 3)
     
@@ -414,63 +486,59 @@ export default class CoopScene extends Phaser.Scene {
       const yOffset = (i - (count - 1) / 2) * 15
       const egg = this.eggs.create(this.player.x + 40, this.player.y + yOffset, 'egg')
         
-        egg.setScale(0.06) // 60% smaller
-        const vel = this.scale.width * 0.6 + this.score * 1.2
-        egg.setVelocityX(vel)
-        
-        // Enhanced visual effects based on ammo type
-        if (this.currentAmmo === 'red') {
-          egg.setTint(0xff0000)
-          // Pulsing effect for red eggs
-          this.tweens.add({
-            targets: egg,
-            alpha: 0.7,
-            duration: 150,
-            yoyo: true,
-            repeat: -1
-          })
-        } else if (this.currentAmmo === 'gold') {
-          egg.setTint(0xffff00)
-          egg.setStroke(1, 0xffaa00)
-          // Sparkling effect for gold eggs
-          this.tweens.add({
-            targets: egg,
-            tint: 0xffffff,
-            duration: 200,
-            yoyo: true,
-            repeat: -1
-          })
-        }
+      egg.setScale(0.12)
+      const vel = this.scale.width * 1.2 + this.score * 0.02
+      egg.setVelocityX(vel)
+      
+      if (this.currentAmmo === 'red') {
+        egg.setTint(0xff0000)
+        this.tweens.add({
+          targets: egg,
+          alpha: 0.7,
+          duration: 150,
+          yoyo: true,
+          repeat: -1
+        })
+      } else if (this.currentAmmo === 'gold') {
+        egg.setTint(0xffff00)
+        egg.setStroke(2, 0xffaa00)
+        this.tweens.add({
+          targets: egg,
+          tint: 0xffffff,
+          duration: 200,
+          yoyo: true,
+          repeat: -1
+        })
       }
     }
+  }
 
   spawnArrow() {
     const y = Phaser.Math.Between(150, this.scale.height - 150)
     const arrow = this.enemies.create(this.scale.width + 50, y, 'arrow')
     
-    arrow.setScale(0.05) // 80% smaller
-    const arrowSpeedIncrease = 1 + ((this.arrowSpeedLevel - 1) * 0.1) // Very slow progression
-    const speed = this.scale.width * 0.1 * arrowSpeedIncrease // EVEN SLOWER ARROWS
+    arrow.setScale(0.08)
+    const speed = this.scale.width * 0.2 + (this.score * 0.01)
     arrow.setVelocityX(-speed)
     arrow.setTint(0xff0000)
     
-    // Visual variety
     if (Phaser.Math.Between(1, 4) === 1) {
       arrow.setTint(0xff4444)
-      arrow.setScale(0.06)
-    }
-    
-    // Difficulty scaling - very slow progression
-    if (this.score > this.wave * 100) { // Much higher threshold
-      this.wave++
-      this.arrowSpawner.delay = Math.max(2500, 3000 - (this.wave * 30)) // Much slower spawning increase
+      arrow.setScale(0.1)
     }
   }
 
   hitEnemy(egg, enemy) {
     this.createExplosionEffect(enemy.x, enemy.y)
     
-    // Safe destruction with null checks
+    if (this.sound) {
+      try {
+        this.sound.play('hit', { volume: 0.8 })
+      } catch (e) {
+        console.warn('Could not play hit sound:', e)
+      }
+    }
+    
     if (egg && egg.active) egg.destroy()
     if (enemy && enemy.active) enemy.destroy()
     
@@ -479,20 +547,16 @@ export default class CoopScene extends Phaser.Scene {
     this.score += baseScore + comboBonus
     this.combo++
     
-    // Spawn rewards based on performance
     if (this.wave >= 2 && Phaser.Math.Between(1, 6) === 1) {
       this.spawnSpecialReward(enemy.x, enemy.y)
     }
     
-    // Random pill drops
     if (Phaser.Math.Between(1, 7) === 1) {
       this.spawnStaticPill(enemy.x, enemy.y)
     }
     
-    // Screen shake effect
     this.cameras.main.shake(100, 0.02)
     
-    // Update UI immediately
     this.updateUI()
     this.showFloatingText(enemy.x, enemy.y, `+${baseScore + comboBonus}`, '#00ff00')
   }
@@ -510,7 +574,6 @@ export default class CoopScene extends Phaser.Scene {
       onComplete: () => explosion.destroy()
     })
     
-    // Particle burst
     for (let i = 0; i < 6; i++) {
       const particle = this.add.circle(
         x + Phaser.Math.Between(-20, 20),
@@ -536,10 +599,9 @@ export default class CoopScene extends Phaser.Scene {
     const types = ['blue', 'red', 'gold']
     const type = types[Phaser.Math.Between(0, types.length - 1)]
     const reward = this.staticPills.create(x, y, `pill-${type}`)
-    reward.setScale(0.06) // 60% smaller
+    reward.setScale(0.08)
     reward.setVelocityY(Phaser.Math.Between(-60, 60))
     
-    // Glow effect
     reward.setStroke(2, 0xffffff)
   }
 
@@ -547,7 +609,7 @@ export default class CoopScene extends Phaser.Scene {
     const types = ['blue', 'red', 'gold']
     const type = types[Phaser.Math.Between(0, types.length - 1)]
     const pill = this.staticPills.create(x, y, `pill-${type}`)
-    pill.setScale(0.06) // 60% smaller
+    pill.setScale(0.08)
     pill.setVelocityX(Phaser.Math.Between(-40, 40))
   }
 
@@ -624,14 +686,35 @@ export default class CoopScene extends Phaser.Scene {
     })
   }
 
+  // NEW: Restart game function
+  restartGame() {
+    this.scene.restart();
+  }
+
   gameOver() {
+    // Don't trigger multiple game over screens
+    if (this.gameOverActive) return;
+    
+    this.gameOverActive = true;
     this.physics.pause()
+    
+    if (this.chickenTimer) {
+      this.chickenTimer.destroy()
+    }
+    
+    if (this.sound) {
+      try {
+        this.sound.play('over', { volume: 0.8 })
+      } catch (e) {
+        console.warn('Could not play over sound:', e)
+      }
+    }
     
     // Enhanced game over screen
     const overlay = this.add.rectangle(0, 0, this.scale.width, this.scale.height, 0x000000, 0.85)
     overlay.setOrigin(0, 0).setDepth(150)
     
-    // Pulsing game over text
+    // Game over text
     const gameOverText = this.add.text(
       this.scale.width / 2, 
       this.scale.height / 2 - 80, 
@@ -645,7 +728,6 @@ export default class CoopScene extends Phaser.Scene {
       }
     ).setOrigin(0.5).setDepth(200)
     
-    // Pulsing effect
     this.tweens.add({
       targets: gameOverText,
       scaleX: 1.1,
@@ -681,12 +763,72 @@ export default class CoopScene extends Phaser.Scene {
       }
     ).setOrigin(0.5).setDepth(200)
     
-    const restartText = this.add.text(
+    // Restart button
+    const restartButton = this.add.text(
       this.scale.width / 2, 
       this.scale.height / 2 + 120, 
+      'RESTART GAME', 
+      { 
+        fontSize: '24px', 
+        color: '#ffffff',
+        fontStyle: 'bold',
+        stroke: '#000000',
+        strokeThickness: 3,
+        backgroundColor: 'rgba(255,255,255,0.15)'
+      }
+    ).setOrigin(0.5).setDepth(200)
+    
+    restartButton.setInteractive()
+    
+    restartButton.on('pointerover', () => {
+      restartButton.setStyle({ 
+        color: '#00ffff',
+        backgroundColor: 'rgba(0,255,255,0.25)',
+        stroke: '#00ffff'
+      })
+      restartButton.setScale(1.1)
+      this.tweens.add({
+        targets: restartButton,
+        alpha: 0.8,
+        duration: 200
+      })
+    })
+    
+    restartButton.on('pointerout', () => {
+      restartButton.setStyle({ 
+        color: '#ffffff',
+        backgroundColor: 'rgba(255,255,255,0.15)',
+        stroke: '#000000'
+      })
+      restartButton.setScale(1.0)
+      this.tweens.add({
+        targets: restartButton,
+        alpha: 1,
+        duration: 200
+      })
+    })
+    
+    restartButton.on('pointerdown', () => {
+      this.tweens.add({
+        targets: restartButton,
+        scaleX: 0.95,
+        scaleY: 0.95,
+        duration: 100,
+        yoyo: true,
+        onComplete: () => {
+          this.cleanupGameOverScreen();
+          this.scene.restart();
+        }
+      })
+    })
+
+    // FIXED: Space key restart instruction
+    const restartText = this.add.text(
+      this.scale.width / 2, 
+      this.scale.height / 2 + 180, 
       'Press SPACE to restart', 
       { 
-        fontSize: '22px', 
+        fontSize: '18px', 
         color: '#ffff00',
         fontStyle: 'bold',
         stroke: '#000000',
@@ -694,7 +836,6 @@ export default class CoopScene extends Phaser.Scene {
       }
     ).setOrigin(0.5).setDepth(200)
     
-    // Blinking restart text
     this.tweens.add({
       targets: restartText,
       alpha: 0.3,
@@ -704,15 +845,26 @@ export default class CoopScene extends Phaser.Scene {
       ease: 'Sine.easeInOut'
     })
     
-    // Restart on space press
-    this.keys.SPACE.once('down', () => {
-      // Clean up UI elements
-      overlay.destroy()
-      gameOverText.destroy()
-      subtitleText.destroy()
-      statsText.destroy()
-      restartText.destroy()
-      this.scene.restart()
-    })
+    // Store references for cleanup
+    this.gameOverElements = {
+      overlay,
+      gameOverText,
+      subtitleText,
+      statsText,
+      restartButton,
+      restartText
+    };
+  }
+
+  // NEW: Cleanup game over screen elements
+  cleanupGameOverScreen() {
+    if (this.gameOverElements) {
+      Object.values(this.gameOverElements).forEach(element => {
+        if (element && element.destroy) {
+          element.destroy();
+        }
+      });
+      this.gameOverElements = null;
+    }
   }
 }

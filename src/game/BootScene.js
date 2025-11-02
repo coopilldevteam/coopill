@@ -21,6 +21,20 @@ export default class BootScene extends Phaser.Scene {
       this.load.image(key, url)
     })
 
+    // Load sound files
+    const soundsToLoad = {
+      'chicken': 'chicken.mp3',
+      'shoot': 'shoot.mp3',
+      'hit': 'hit.mp3',
+      'score': 'score.mp3',
+      'over': 'over.mp3'
+    }
+
+    Object.entries(soundsToLoad).forEach(([key, filename]) => {
+      const url = `/sound/${filename}` // Direct path for public sound files
+      this.load.audio(key, url)
+    })
+
     this.load.on('complete', () => {
       console.log('[BootScene] All assets loaded successfully')
     })
